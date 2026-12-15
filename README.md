@@ -14,4 +14,4 @@ Use the ... menu -> Export JSON to back up.
 Open `/?demo` (nothing is saved).
 
 ## Files
-index.html, styles.css, app.js, sw.js, manifest.webmanifest, icons/
+index.html, styles.css, app.js, sw.js, manifest.webmanifest, 

@@ -30,7 +30,7 @@ const ZONES = {
     name: 'Real Alarm', sub: 'alarm is right', sdt: 'Hit', color: 'var(--z-signal)',
     what: 'Real danger, and you see it. The alarm is doing its job.',
     psych: 'Fear is useful here: it narrows attention toward action. The risk is freezing or flooding instead of acting.',
-    tryit: ['What is the one next protective step?', 'Do it, then let the alarm stand down.', 'If it is bigger than you, ask for help now.']
+    tryit: ['Size the response to the problem: urgent for danger, calm and practical for ordinary real problems (a lost phone, a rude comment).', 'What is the one next step, and by when?', 'Do it, then let the alarm stand down.', 'If it is bigger than you, ask for help now.']
   },
   blind: {
     name: 'Blind Spot', sub: 'missed signal', sdt: 'Miss', color: 'var(--z-blind)',
@@ -66,6 +66,8 @@ function sanitise(e) {
   const x = Number(e.x), y = Number(e.y), t = Number(e.t);
   if (![x, y, t].every(Number.isFinite)) return null;
   const out = { id: String(e.id || uid()), t, x: clamp(Math.round(x)), y: clamp(Math.round(y)), note: String(e.note || '').slice(0, 2000), tags: Array.isArray(e.tags) ? e.tags.map(String).slice(0, 8) : [], after: null };
+  out.check = null;
+  if (e.check && Array.isArray(e.check.ids)) out.check = { ids: e.check.ids.map(String).slice(0, 40), score: clamp(Math.round(Number(e.check.score) || 0)) };
   if (e.after && Number.isFinite(Number(e.after.x)) && Number.isFinite(Number(e.after.y))) {
     out.after = { x: clamp(Math.round(Number(e.after.x))), y: clamp(Math.round(Number(e.after.y))), t: Number(e.after.t) || t };
   }
@@ -279,7 +281,7 @@ function renderHome() {
   const list = current(), s = summarise(list);
   const rangeLabel = { today: 'today', '7d': 'the last 7 days', '30d': 'the last 30 days', all: 'all time' }[state.ui.range];
   if (s.n < 3) {
-    el.innerHTML = `<div class="card empty"><img src="icons/icon-192.png" alt=""><h3>Not enough to find home yet</h3>
+    el.innerHTML = `<div class="card empty"><img src="icon-192.png" alt=""><h3>Not enough to find home yet</h3>
       <p class="note-small">${s.n} plotted in ${rangeLabel}. Log at least 3 moments and your centre of gravity shows up here.</p></div>`;
     return;
   }
@@ -348,7 +350,7 @@ function renderJournal() {
   const el = $('#view-journal');
   const all = state.entries.slice().sort((a, b) => b.t - a.t);
   if (!all.length) {
-    el.innerHTML = `<div class="card empty"><img src="icons/icon-192.png" alt=""><h3>Nothing plotted yet</h3><p class="note-small">Head to the Map and tap where a thought sits.</p></div>`;
+    el.innerHTML = `<div class="card empty"><img src="icon-192.png" alt=""><h3>Nothing plotted yet</h3><p class="note-small">Head to the Map and tap where a thought sits.</p></div>`;
     return;
   }
   let h = '', last = '';
@@ -364,7 +366,7 @@ function renderJournal() {
     h += `<button class="entry" data-open="${e.id}"><div class="mk">${markerSvg(zk, 22)}</div><div class="body">
       <div class="row1"><span class="zn">${z.name}</span><span>${new Date(e.t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} · gap ${sgn(e.x - e.y)}</span></div>
       <div class="txt ${e.note ? '' : 'none'}">${e.note ? esc(e.note) : 'No note'}</div>
-      ${e.tags.length ? `<div class="tags">${e.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}${shift}</div></button>`;
+      ${e.tags.length ? `<div class="tags">${e.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}${e.check ? `<div class="checkline">Reality check: ${e.check.score}</div>` : ''}${shift}</div></button>`;
   });
   el.innerHTML = h;
 }
@@ -372,7 +374,7 @@ function renderJournal() {
 /* ---------------- sheets ---------------- */
 let lastFocus = null;
 function openSheet(html) {
-  lastFocus = document.activeElement;
+  if ($('#sheet').hidden) lastFocus = document.activeElement;
   $('#sheet-body').innerHTML = html;
   $('#sheet').hidden = false; $('#sheet-backdrop').hidden = false;
   $('#sheet').scrollTop = 0; $('#sheet').focus({ preventScroll: true });
@@ -393,6 +395,7 @@ function toLocalInput(t) {
 }
 function gapText(x, y) {
   const g = x - y;
+  if (y >= 40 && g >= 20) return `It is real, but the alarm is <b>${g}</b> points louder than it needs to be. Handle it, do not panic.`;
   if (g >= 25) return `Alarm is <b>${g}</b> points louder than the danger.`;
   if (g <= -25) return `Danger is <b>${-g}</b> points bigger than the alarm.`;
   return `Alarm and danger are roughly in step (gap <b>${sgn(g)}</b>).`;
@@ -415,9 +418,11 @@ function openEntrySheet(entry, isNew) {
     <div class="zonebanner" id="zb"></div>
     ${sliderBlock('sx', 'Perceived threat', 'how dangerous it feels', d.x)}
     ${sliderBlock('sy', 'Actual threat to safety', 'how dangerous it really is', d.y)}
+    <button class="checkbtn" id="run-check" type="button">Can\u2019t judge it right now? Run the reality check</button>
+    <p class="note-small" id="checknote"></p>
     <div class="gap" id="gap"></div>
-    <details class="help"><summary>How do I rate “actual”?</summary>
-      <p>Rate it the way a calm, well-informed friend would: how likely is real harm to your safety, times how bad it would be. Rejection, embarrassment and failure hurt, but they rarely threaten your safety, so they usually sit low on this axis even when they feel enormous. That gap is exactly what you are tracking.</p></details>
+    <details class="help"><summary>How do I rate \u201cactual\u201d?</summary>
+      <p>Rate what is really at stake and how real it is, the way a calm, well-informed friend would. Physical safety counts most. Money, belongings and psychological safety (a hostile comment at work, a lost phone) are real too: they score in the middle and need a calm, practical response, not a panic one. Pure embarrassment scores low. If you cannot tell, use the reality check.</p></details>
     <label class="lbl" for="note">What is the thought?</label>
     <textarea id="note" rows="3" placeholder="e.g. They have not replied. They must be angry with me.">${esc(d.note)}</textarea>
     <div class="lbl">Theme</div>
@@ -434,6 +439,7 @@ function openEntrySheet(entry, isNew) {
     const k = zoneOf(d.x, d.y), z = ZONES[k];
     $('#zb').innerHTML = `${markerSvg(k, 32)}<div><div class="zone-name">${z.name}</div><p>${z.what}</p></div>`;
     $('#gap').innerHTML = gapText(d.x, d.y);
+    $('#checknote').textContent = d.check ? `Reality check said ${d.check.score}${d.y === d.check.score ? '' : ' (you adjusted it)'}.` : '';
     $('#tryit').innerHTML = `<b>Try this</b><ul>${z.tryit.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
     $('#o-sx').textContent = d.x; $('#o-sy').textContent = d.y;
     if (d.after && $('#ashift')) {
@@ -451,6 +457,7 @@ function openEntrySheet(entry, isNew) {
   $('#when').onchange = e => { const t = new Date(e.target.value).getTime(); if (Number.isFinite(t)) d.t = Math.min(t, Date.now()); };
   $('#sx').oninput = e => { d.x = +e.target.value; refresh(); };
   $('#sy').oninput = e => { d.y = +e.target.value; refresh(); };
+  $('#run-check').onclick = () => { d.note = $('#note').value; openCheckSheet(d, isNew); };
   $('#chips').onclick = e => {
     const b = e.target.closest('[data-tag]'); if (!b) return;
     const t = b.dataset.tag, on = b.getAttribute('aria-pressed') !== 'true';
@@ -473,6 +480,118 @@ function openEntrySheet(entry, isNew) {
     state.entries = state.entries.filter(x => x.id !== d.id); save(); closeSheet(); renderAll(); toast('Deleted.');
   };
   bindAfter(); refresh();
+}
+
+/* ---------------- reality check ----------------
+   Answer observable questions instead of judging danger mid-emotion.
+   score = what is at stake (highest ticked) x how real it is.
+   Comforting ticks never lower it; only the facts move it. */
+const CHECK = {
+  danger: [
+    ['d_hurt', 'Someone is hurting me, or threatening to hurt me'],
+    ['d_place', 'Where I am is physically unsafe (fire, flooding, a damaged building, a dangerous road)'],
+    ['d_body', 'I have a physical symptom that is severe, new or getting worse (chest pain, trouble breathing, fainting, heavy bleeding)'],
+    ['d_other', 'Someone with me is hurt or in danger'],
+    ['d_self', 'I am thinking about hurting myself or ending my life']
+  ],
+  stakes: [
+    ['st_phys', 'My physical safety or health, or having a roof and food', 100],
+    ['st_money', 'Serious money loss, or my income or job', 70],
+    ['st_psych', 'My psychological safety: a hostile or demeaning comment, being singled out, being undermined', 65],
+    ['st_things', 'Something valuable I have to replace or recover (phone, documents, accounts, belongings)', 60],
+    ['st_rel', 'A relationship I rely on', 50],
+    ['st_social', 'Mostly embarrassment, awkwardness or disapproval', 25]
+  ],
+  reality: [
+    ['r_fact', 'It has already happened, or is happening now. I can point to it.', 50],
+    ['r_direct', 'I have direct evidence: something I actually saw, heard, or was told by the person involved.', 20],
+    ['r_ongoing', 'It is still unresolved, or could realistically happen (again) in the next 48 hours.', 15],
+    ['r_confirm', 'A calm, knowledgeable person (doctor, colleague, official, trusted friend) agrees it is real.', 10],
+    ['r_past', 'Something like this has really harmed me or someone I know before.', 5]
+  ],
+  spiral: [
+    ['s_feel', 'My evidence is mostly a feeling or body sensation ("something is off")'],
+    ['s_mind', 'I am guessing what someone thinks or feels about me'],
+    ['s_wait', 'I am waiting on information I do not have yet (a reply, results, a decision)'],
+    ['s_social', 'It is mostly about being judged, rejected, embarrassed or failing'],
+    ['s_body', 'I am tired, hungry, short on sleep or overloaded today'],
+    ['s_chain', 'My thoughts are "what if" chains, each one worse than the last'],
+    ['s_before', 'I have felt this exact fear before and it turned out fine'],
+    ['s_cope', 'Even if it happened, I would be physically safe and could cope or ask for help']
+  ]
+};
+const HANDLE_TIPS = {
+  st_money: 'List what is at risk and take the one step that protects it most.',
+  st_psych: 'Stick to the facts. Decide: address it, document it, or let it go. Take three slow breaths before your next interaction.',
+  st_things: 'Do the steps in your control (cards, accounts, reports), note what you did, and set a date to follow up.',
+  st_rel: 'Pick one conversation to have, and when.'
+};
+
+function checkResult(ids) {
+  const has = id => ids.has(id);
+  const danger = CHECK.danger.some(([id]) => has(id));
+  const ticked = CHECK.stakes.filter(([id]) => has(id));
+  const stakes = ticked.length ? Math.max(...ticked.map(x => x[2])) : 0;
+  const reality = Math.max(10, Math.min(100, CHECK.reality.reduce((a, [id, , w]) => a + (has(id) ? w : 0), 0)));
+  let score = stakes ? Math.round(stakes * reality / 100) : 5;
+  score = Math.max(5, score);
+  if (danger) score = Math.max(score, 85);
+  const spiralN = CHECK.spiral.filter(([id]) => has(id)).length;
+  const band = danger ? 'danger' : score >= 75 ? 'urgent' : score >= 50 ? 'real' : score >= 25 ? 'some' : 'low';
+  const noStakes = !stakes && CHECK.reality.some(([id]) => has(id));
+  const tips = ticked.map(x => HANDLE_TIPS[x[0]]).filter(Boolean).slice(0, 2);
+  return { danger, score, spiralN, band, stakes, reality, noStakes, tips };
+}
+
+function openCheckSheet(d, isNew) {
+  const ids = new Set(d.check ? d.check.ids : []);
+  const group = (title, hint, items) => `<div class="card chk"><h3>${title}</h3><p class="note-small">${hint}</p>` +
+    items.map(([id, label]) => `<label class="cb"><input type="checkbox" data-id="${id}" ${ids.has(id) ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('') + `</div>`;
+
+  openSheet(`<div class="sheet-head"><h2 id="sheet-title">Reality check</h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
+    <p class="note-small" style="margin-bottom:12px">Take one slow breath. Tick only what is true, not what you are afraid might be true. You do not have to judge the danger. Your answers do it.</p>
+    ${group('1. Is anything dangerous happening right now?', 'Tick any that are true.', CHECK.danger)}
+    <div id="chk-danger"></div>
+    ${group('2. What is at stake?', 'Tick everything that applies. The biggest one counts.', CHECK.stakes)}
+    ${group('3. How real is it?', 'Tick any that are true. Things that already happened count.', CHECK.reality)}
+    ${group('4. Is the spiral talking?', 'Tick any that fit.', CHECK.spiral)}
+    <div id="chk-result"></div>
+    <div class="actions sticky"><button class="btn" id="chk-back" type="button">Back</button><button class="btn primary" id="chk-use" type="button"></button></div>`);
+
+  const update = () => {
+    const r = checkResult(ids);
+    const self = ids.has('d_self');
+    const others = ['d_hurt', 'd_place', 'd_body', 'd_other'].some(i => ids.has(i));
+    $('#chk-danger').innerHTML = r.danger ? `<div class="result danger" role="alert"><h3>Treat this as real. Get help now.</h3>
+      ${others ? `<p>Call <a href="tel:112"><b>112</b></a>, India’s emergency number for police, fire and ambulance. Elsewhere, call your local emergency number.</p>` : ''}
+      ${self ? `<p>You do not have to carry this alone. Call <a href="tel:14416"><b>14416</b></a> (Tele-MANAS, free, 24/7, many languages) and tell someone near you right now.</p>` : ''}
+      ${ids.has('d_body') ? `<p class="note-small">Panic can feel like this too. If you cannot tell the difference, treat it as real and get checked.</p>` : ''}</div>` : '';
+    $('#chk-use').textContent = `Use ${r.score} as actual threat`;
+    $('#chk-use').disabled = ids.size === 0;
+    if (ids.size === 0) { $('#chk-result').innerHTML = `<div class="result"><p class="note-small">Tick what is true and your result shows up here.</p></div>`; return; }
+    const msg = {
+      danger: ['Treat this as real', 'You ticked something that needs action now, not more thinking.'],
+      urgent: ['Serious. Act on it now.', 'This is real and the stakes are high. Take the first protective step, and ask for help if it is bigger than you.'],
+      real: ['Real, but not an emergency. Handle it.', 'This is a genuine problem, not a false alarm. It deserves a calm, practical response, not a panic one. Your alarm only needs to be about this big, even if your body is louder.'],
+      some: ['Some real risk, not an emergency.', 'Is there one small check or step that would settle it?'],
+      low: ['Low actual threat to safety.', 'The evidence is thinner than the alarm. The feeling is real; on these answers, the danger is low.']
+    }[r.band];
+    let extra = '';
+    if (r.tips.length && ['some', 'real', 'urgent'].includes(r.band)) extra += `<p><b>To handle it:</b></p><ul>${r.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
+    if (r.noStakes) extra += `<p>Nothing you ticked is actually at stake, so the score stays low.</p>`;
+    if (r.spiralN >= 3) extra += `<p><b>${r.spiralN} spiral signs ticked.</b> Part of this is probably the spiral talking, even if the problem is real.</p>`;
+    else if (r.spiralN) extra += `<p>${r.spiralN} spiral sign${r.spiralN > 1 ? 's' : ''} ticked.</p>`;
+    $('#chk-result').innerHTML = `<div class="result ${r.band}"><h3>${msg[0]}</h3><p>${msg[1]}</p>${extra}
+      <p class="note-small">What is at stake ${r.stakes} × how real ${r.reality}% = ${r.score}. Ticking comforting items never lowers the score. This is a rough guide, not a diagnosis. If something still feels seriously wrong, ask a real person.</p></div>`;
+  };
+  $$('.cb input').forEach(i => { i.onchange = () => { if (i.checked) ids.add(i.dataset.id); else ids.delete(i.dataset.id); update(); }; });
+  $('#chk-back').onclick = () => openEntrySheet(d, isNew);
+  $('#chk-use').onclick = () => {
+    const r = checkResult(ids);
+    d.y = r.score; d.check = { ids: [...ids], score: r.score };
+    openEntrySheet(d, isNew);
+  };
+  update();
 }
 
 function openZonesSheet() {
